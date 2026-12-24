@@ -44,8 +44,10 @@ where the data stops and the interpretation starts."
   wrong. See [Correcting a rating](#correcting-a-rating).
 - **Space** deals a card. Once the clock is running, it pauses and resumes it
   instead.
-- **Log**: what you finish or pass on is saved in this browser only. Use
-  **export** / **import** to move it to another device.
+- **Log**: what you finish or pass on is saved in this browser only. Finished
+  cards are kept for good, so they never come back; passes are kept up to the
+  latest 300. Use **export** / **import** to move your log, rating fixes and
+  ticked areas to another device.
 
 ---
 
@@ -163,8 +165,8 @@ the article's size.
    git commit -am "Rating fixes" && git push
    ```
 
-The full log export carries your fixes too, so importing it on another device
-brings them across.
+The full log export carries your fixes and ticked areas too, so importing it on
+another device brings them across.
 
 ### Updating the deck
 
