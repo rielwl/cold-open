@@ -45,7 +45,7 @@ export/import, `prompts.js`, AGENTS.md.
   if it's set (a free key gives $1/day).
 
 **Third pass:** moved to GitHub Pages (public repo, history scrubbed of the
-personal email; the old private repo is `rielwl/cold-open-archive`). Sprint cards
+personal email). Sprint cards
 now get five guiding questions, one per talk card, instead of a single required
 angle.
 
@@ -72,7 +72,7 @@ angle.
 1. **The labels are judgement calls** made from a title and the first lines of
    text. Some will be wrong. That's what **fix this** is for; export and fold them
    in every so often.
-2. **Date-night papers are thin in Physics (14), Chemistry (16) and Art (13).**
+2. **Date-night papers are thin in Physics (14), Chemistry (16) and Art (7).**
    The journals are specialist in those areas. Candidates: *Physics Today*-style
    review venues aren't open access; arXiv's physics.pop-ph and physics.hist-ph
    lists might work, via OpenAlex's arXiv source.

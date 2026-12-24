@@ -7,7 +7,7 @@ Read `README.md` for what the app is and `NEXT-STEPS.md` for where it stands.
 
 - `index.html` is the whole app: one page, inline CSS and JS, no build step and
   no dependencies. Keep it that way; don't introduce a bundler or framework.
-- `corpus.js` is the deck (~5 MB, `window.SEEDS`). It is generated, never
+- `corpus.js` is the deck (~6 MB, `window.SEEDS`). It is generated, never
   hand-edited. Regenerate it with the pipeline in `tools/` (see README).
 - `prompts.js` holds the Sprint guiding questions (five groups; a card gets one
   from each, in order) and the Paper reading lenses, as plain data.

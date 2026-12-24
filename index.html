@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <!-- Only this page's own scripts may run and nothing may be fetched at runtime. The hash is the
      inline script's; after editing that script, tools/app.test.mjs prints the new one. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-WOf0QQgw9WDfojyMqJah/OuOCaQLn+IDNf7BWX29SBQ='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-eQQc0ZLIM9mEDU+crw6YpM/U3HEQHSIbgg4qkwbe2ic='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Deals you a subject with five guiding questions, or an open-access paper with a reading lens, then starts the clock. Paper mode is built for a date night.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%232d4a7a%27/%3E%3Crect x=%274%27 y=%274%27 width=%2724%27 height=%2724%27 fill=%27none%27 stroke=%27%23f7f4ec%27 stroke-width=%272%27 stroke-dasharray=%273 2%27/%3E%3Ctext x=%2716%27 y=%2721%27 font-family=%27Georgia%27 font-weight=%27700%27 font-size=%2713%27 fill=%27%23f7f4ec%27 text-anchor=%27middle%27%3ECO%3C/text%3E%3C/svg%3E">
@@ -383,7 +383,7 @@ var KEY = "coldopen.v1";
 var BANDS = ["brief article", "moderate article", "substantial article", "very long article"];
 var DAY = 864e5;
 var MON = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
-var LOG_MAX = 300;        // entries kept in storage and exports
+var PASSES_KEPT = 300;    // newest passes kept in the log; finished cards are always kept
 var LOG_SHOWN = 40;       // entries listed on the page
 var RECENT_LENSES = 4;    // lenses not repeated within this many paper deals
 var SPRINT_TALK_MINS = 5; // the CARDS and PRESENT phases; the talk is "under five minutes"
@@ -418,7 +418,7 @@ function loadLocal(){
     if(!raw) return;
     var o = JSON.parse(raw);
     if(["far","any","close"].indexOf(o.fam) > -1) S.fam = o.fam;
-    if(Array.isArray(o.known)) S.known = o.known;
+    S.known = cleanKnown(o.known);
     if(o.mins){
       S.mins.sprint = clampMins(o.mins.sprint, S.mins.sprint);
       S.mins.paper = clampMins(o.mins.paper, S.mins.paper);
@@ -433,9 +433,30 @@ function loadLocal(){
 function saveLocal(){
   try{
     localStorage.setItem(KEY, JSON.stringify({
-      fam:S.fam, known:S.known, mins:S.mins, talk:S.talk, easy:S.easy, mode:S.mode, log:S.log.slice(0,LOG_MAX), fixes:S.fixes
+      fam:S.fam, known:S.known, mins:S.mins, talk:S.talk, easy:S.easy, mode:S.mode, log:S.log, fixes:S.fixes
     }));
   }catch(e){}
+}
+// Another tab saved: take its log, areas and fixes, or this tab's next save would undo them.
+function syncFromOtherTab(e){
+  if(e.key !== KEY || !e.newValue) return;
+  try{
+    var o = JSON.parse(e.newValue);
+    if(Array.isArray(o.log)) S.log = o.log;
+    S.known = cleanKnown(o.known);
+    if(o.fixes) S.fixes = { papers:cleanFixes(o.fixes.papers), topics:cleanFixes(o.fixes.topics) };
+  }catch(err){ return; }
+  applyFixes(); showKnown(); renderLog();
+}
+function cleanKnown(list){
+  return (Array.isArray(list) ? list : []).filter(function(d, i, all){
+    return SEEDS.domains.indexOf(d) > -1 && all.indexOf(d) === i;
+  });
+}
+// Finished cards must never be dealt again, so only passes are ever dropped. Newest first.
+function trimLog(list){
+  var passes = 0;
+  return list.filter(function(e){ return e.k !== "passed" || ++passes <= PASSES_KEPT; });
 }
 function mergeLog(list){
   var byKey = {};
@@ -444,8 +465,8 @@ function mergeLog(list){
     var k = e.t + "|" + (e.at||"");
     if(!byKey[k]) byKey[k] = e;
   });
-  S.log = Object.keys(byKey).map(function(k){ return byKey[k]; })
-    .sort(function(a,b){ return (b.at||"").localeCompare(a.at||""); }).slice(0,LOG_MAX);
+  S.log = trimLog(Object.keys(byKey).map(function(k){ return byKey[k]; })
+    .sort(function(a,b){ return (b.at||"").localeCompare(a.at||""); }));
 }
 
 /* ---------- rating fixes ----------
@@ -717,7 +738,7 @@ function record(kind, why){
             k:kind, at:new Date().toISOString() };
   if(why) e.why = why;
   S.log.unshift(e);
-  S.log = S.log.slice(0,LOG_MAX);
+  S.log = trimLog(S.log);
   if(why === "known") learnKnown(e.d);
   // "Looks thin" is a rating correction too: one step down, exported with the other fixes.
   if(why === "thin"){
@@ -726,11 +747,12 @@ function record(kind, why){
   }
   renderLog(); saveLocal();
 }
-// Passing enough cards in one area as "already know it" ticks that area for you.
+// Passing enough cards in one area as "already know it" ticks that area for you, once:
+// if you untick it, later passes leave it alone.
 function learnKnown(d){
   if(!d || d === "Wildcard" || S.known.indexOf(d) !== -1) return;
   var n = S.log.filter(function(e){ return e.why === "known" && e.d === d; }).length;
-  if(n < LEARN_AFTER) return;
+  if(n !== LEARN_AFTER) return;
   S.known.push(d);
   syncSettings();
   S.notice = "Ticked “" + d + "” as somewhere you're at home — you've passed "
@@ -779,7 +801,7 @@ function importLog(file){
     var msg;
     try{
       var o = JSON.parse(rd.result), list = Array.isArray(o) ? o : (o.log || []);
-      if(!Array.isArray(list) || (!list.length && !o.fixes)) throw new Error("not an export");
+      if(!Array.isArray(list) || (!list.length && !o.fixes && !o.known)) throw new Error("not an export");
       var before = S.log.length, nfix = 0;
       mergeLog(list);
       if(o.fixes) ["papers", "topics"].forEach(function(kind){
@@ -788,8 +810,9 @@ function importLog(file){
           S.fixes[kind][k] = Object.assign(S.fixes[kind][k] || {}, incoming[k]); nfix++;
         });
       });
+      S.known = cleanKnown(S.known.concat(o.known || []));
       applyFixes();
-      renderLog(); saveLocal();
+      renderLog(); syncSettings();
       msg = "Imported " + (S.log.length - before) + " new log entries and " + nfix + " rating fixes.";
     }catch(e){ msg = "That file isn't a Cold Open log export."; }
     if(S.card){ renderCard(false); notice(msg); } else alert(msg);
@@ -883,9 +906,6 @@ function syncSettings(){
   $("tab-paper").setAttribute("aria-selected", String(!sp));
   $("tab-sprint").tabIndex = sp ? 0 : -1; $("tab-paper").tabIndex = sp ? -1 : 0;
   $("card").setAttribute("aria-labelledby", "tab-" + S.mode);
-  if(!S.known.length) S.fam = "any";
-  press([$("fam-far"), $("fam-any"), $("fam-close")], function(b){ return b.id === "fam-" + S.fam; });
-  $("fam-far").disabled = $("fam-close").disabled = !S.known.length;
   $("mins-l").textContent = sp ? "Research clock" : "Reading clock";
   $("mins").setAttribute("aria-label", sp ? "Research minutes" : "Reading minutes");
   press($$(".mpreset"), function(b){ return +b.dataset.v === S.mins[S.mode]; });
@@ -896,10 +916,16 @@ function syncSettings(){
   press([$("easy-off")], function(){ return !S.easy; });
   press($$(".tpreset"), function(b){ return +b.dataset.v === S.talk; });
   $("talkmins").value = S.talk;
+  showKnown();
+  saveLocal();
+}
+function showKnown(){
+  if(!S.known.length) S.fam = "any";
+  press([$("fam-far"), $("fam-any"), $("fam-close")], function(b){ return b.id === "fam-" + S.fam; });
+  $("fam-far").disabled = $("fam-close").disabled = !S.known.length;
   press($$("#chips .chip"), function(b){ return S.known.indexOf(b.dataset.area) > -1; });
   $("knownsum").textContent = S.known.length
     ? S.known.length + " ticked: " + S.known.map(areaName).join(", ") : "nothing ticked yet";
-  saveLocal();
 }
 function setMode(m){
   S.mode = m;
@@ -959,6 +985,8 @@ $("card").addEventListener("click", function(e){
   var b = e.target.closest("button"); if(!b || !S.card) return;
   var c = S.card, card = $("card");
   var fx = card.querySelector(".fixer"), rs = card.querySelector(".reasons");
+  // Hiding the button in use would drop the keyboard back to the page, where Space deals a new card.
+  var backTo = function(act){ card.querySelector('[data-act="' + act + '"]').focus(); };
   if(b.dataset.rate != null){ press($$("[data-rate]", fx), function(x){ return x === b; }); return; }
   if(b.dataset.e != null){ press($$("[data-e]", fx), function(x){ return x === b; }); return; }
   if(b.dataset.reason != null){
@@ -970,7 +998,7 @@ $("card").addEventListener("click", function(e){
     case "go": startClock(); break;
     case "deal": draw(); break;
     case "pass": rs.hidden = false; fx.hidden = true; rs.querySelector("button").focus(); break;
-    case "cancelpass": rs.hidden = true; break;
+    case "cancelpass": rs.hidden = true; backTo("pass"); break;
     case "done": record("done"); S.notice = S.notice || "Logged as done."; draw(); break;
     case "fix":
       fx.hidden = !fx.hidden; rs.hidden = true;
@@ -978,14 +1006,15 @@ $("card").addEventListener("click", function(e){
       if(!fx.hidden) fx.querySelector("button").focus();
       break;
     case "cancelfix":
-      fx.hidden = true; card.querySelector('[data-act="fix"]').setAttribute("aria-expanded", "false"); break;
+      fx.hidden = true; card.querySelector('[data-act="fix"]').setAttribute("aria-expanded", "false");
+      backTo("fix"); break;
     case "savefix":
       var o = {}, r = fx.querySelector("[data-rate][aria-pressed=true]"), k = fx.querySelector("[data-e][aria-pressed=true]");
       if(r) o[SCORES[c.mode].f] = +r.dataset.rate;
       o.d = fx.querySelector(".fix-area").value;
       if(k) o.e = +k.dataset.e;
       setFix(c.item, c.mode, o);
-      saveLocal(); renderLog(); renderCard(false);
+      saveLocal(); renderLog(); renderCard(false); backTo("fix");
       notice("Fix saved on this device. Export fixes to send it upstream.");
       break;
     case "invite": invite(); break;
@@ -1007,9 +1036,11 @@ $("clearlog").onclick = function(){
   if(!confirm("Clear the log? Everything in it becomes drawable again.")) return;
   S.log = []; renderLog(); saveLocal();
 };
+window.addEventListener("storage", syncFromOtherTab);
 document.addEventListener("keydown", function(e){
   if(e.code !== "Space" || e.target.closest("input,select,textarea,button,a")) return;
   e.preventDefault();
+  if(e.repeat) return;                // holding the key down counts once
   if(T) pauseClock();                 // mid-session, space pauses instead of re-dealing
   else draw();
 });
